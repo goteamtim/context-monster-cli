@@ -49,20 +49,20 @@ func main() {
 
 	// Prefer the env var injected by the agent (works correctly under go run).
 	// Fall back to resolving from the binary path for direct invocations.
-	skillsRoot := os.Getenv("CM_SKILLS_DIR")
-	if skillsRoot == "" {
+	toolsRoot := os.Getenv("CM_TOOLS_DIR")
+	if toolsRoot == "" {
 		exe, err := os.Executable()
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Error resolving executable path: %v\n", err)
 			os.Exit(1)
 		}
-		// skills/build_skill/build  ->  skills/<name>
-		skillsRoot = filepath.Dir(filepath.Dir(exe))
+		// tools/build_tool/build  ->  tools/<name>
+		toolsRoot = filepath.Dir(filepath.Dir(exe))
 	}
-	skillDir := filepath.Join(skillsRoot, args.Name)
+	toolDir := filepath.Join(toolsRoot, args.Name)
 
-	if err := os.MkdirAll(skillDir, 0755); err != nil {
-		fmt.Fprintf(os.Stderr, "Error creating skill directory %q: %v\n", skillDir, err)
+	if err := os.MkdirAll(toolDir, 0755); err != nil {
+		fmt.Fprintf(os.Stderr, "Error creating tool directory %q: %v\n", toolDir, err)
 		os.Exit(1)
 	}
 
@@ -95,14 +95,14 @@ func main() {
 		fmt.Fprintf(os.Stderr, "Error serialising manifest: %v\n", err)
 		os.Exit(1)
 	}
-	manifestPath := filepath.Join(skillDir, "manifest.json")
+	manifestPath := filepath.Join(toolDir, "manifest.json")
 	if err := os.WriteFile(manifestPath, manifestData, 0644); err != nil {
 		fmt.Fprintf(os.Stderr, "Error writing manifest: %v\n", err)
 		os.Exit(1)
 	}
 
 	// Write source file.
-	sourcePath := filepath.Join(skillDir, sourceFile)
+	sourcePath := filepath.Join(toolDir, sourceFile)
 	if err := os.WriteFile(sourcePath, []byte(args.Code), 0644); err != nil {
 		fmt.Fprintf(os.Stderr, "Error writing source file: %v\n", err)
 		os.Exit(1)
@@ -111,27 +111,27 @@ func main() {
 	// Language-specific post-processing.
 	switch args.Language {
 	case "go":
-		fmt.Printf("Compiling Go skill %q...\n", args.Name)
-		binaryPath := filepath.Join(skillDir, args.Name)
+		fmt.Printf("Compiling Go tool %q...\n", args.Name)
+		binaryPath := filepath.Join(toolDir, args.Name)
 		cmd := exec.Command("go", "build", "-o", binaryPath, sourcePath)
-		cmd.Dir = skillDir
+		cmd.Dir = toolDir
 		out, buildErr := cmd.CombinedOutput()
 		if buildErr != nil {
-			fmt.Fprintf(os.Stderr, "Skill files written but compilation failed:\n%s\nFix the code and run:\n  cd %s && go build -o %s main.go\n",
-				string(out), skillDir, args.Name)
+			fmt.Fprintf(os.Stderr, "Tool files written but compilation failed:\n%s\nFix the code and run:\n  cd %s && go build -o %s main.go\n",
+				string(out), toolDir, args.Name)
 			os.Exit(1)
 		}
-		fmt.Printf("Skill %q built successfully at %s\n", args.Name, binaryPath)
+		fmt.Printf("Tool %q built successfully at %s\n", args.Name, binaryPath)
 
 	case "bash":
 		if err := os.Chmod(sourcePath, 0755); err != nil {
 			fmt.Fprintf(os.Stderr, "Warning: could not chmod run.sh: %v\n", err)
 		}
-		fmt.Printf("Skill %q created at %s\n", args.Name, skillDir)
+		fmt.Printf("Tool %q created at %s\n", args.Name, toolDir)
 
 	case "python":
-		fmt.Printf("Skill %q created at %s\n", args.Name, skillDir)
+		fmt.Printf("Tool %q created at %s\n", args.Name, toolDir)
 	}
 
-	fmt.Printf("Restart the agent to load the new skill.\n")
+	fmt.Printf("Restart the agent to load the new tool.\n")
 }

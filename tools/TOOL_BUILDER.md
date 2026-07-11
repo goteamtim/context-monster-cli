@@ -1,12 +1,12 @@
-# Skill Builder Guide (Agent-Focused)
+# Tool Builder Guide (Agent-Focused)
 
-This guide is the canonical checklist for coding agents that generate new skills for context-monster-cli.
+This guide is the canonical checklist for coding agents that generate new tools for context-monster-cli.
 
-Use this when you create a skill manually or when you call the `build_skill` meta-skill.
+Use this when you create a tool manually or when you call the `build_tool` meta-tool.
 
 ## Quick Contract
 
-A valid skill is a directory under `skills/` that contains:
+A valid tool is a directory under `tools/` that contains:
 
 1. `manifest.json`
 2. One executable implementation target referenced by `command`
@@ -15,8 +15,8 @@ Minimum `manifest.json` shape:
 
 ```json
 {
-  "name": "my_skill",
-  "description": "What this skill does.",
+  "name": "my_tool",
+  "description": "What this tool does.",
   "parameters": {
     "type": "object",
     "properties": {
@@ -24,20 +24,20 @@ Minimum `manifest.json` shape:
     },
     "required": ["input"]
   },
-  "command": "./my_skill"
+  "command": "./my_tool"
 }
 ```
 
 Contract requirements:
 
-- `name` must match the skill directory name.
+- `name` must match the tool directory name.
 - `parameters` must be a valid JSON object matching Ollama tool schema.
-- The skill process receives one argument: JSON payload in `argv[1]`.
-- The skill must parse JSON from `argv[1]`, perform work, and print result to stdout.
+- The tool process receives one argument: JSON payload in `argv[1]`.
+- The tool must parse JSON from `argv[1]`, perform work, and print result to stdout.
 
-## build_skill Inputs
+## build_tool Inputs
 
-The `build_skill` tool expects:
+The `build_tool` tool expects:
 
 - `name` (snake_case)
 - `description`
@@ -53,15 +53,15 @@ Language mapping used by scaffolder:
 
 ## Agent Prompt Template
 
-Use this as the working prompt when generating a skill:
+Use this as the working prompt when generating a tool:
 
 ```text
-Create a new context-monster-cli skill with these inputs:
+Create a new context-monster-cli tool with these inputs:
 - name: <snake_case_name>
 - description: <one sentence>
 - parameters schema JSON: <valid JSON object>
 - language: <go|python|bash>
-- behavior: <what the skill should do>
+- behavior: <what the tool should do>
 
 Requirements:
 1. Parse JSON from argv[1] (Go/Bash os.Args[1], Python sys.argv[1]).
@@ -140,14 +140,14 @@ if [[ $# -lt 1 ]]; then
 fi
 
 json="$1"
-# Keep shell skills simple; use python3 for reliable JSON parsing.
+# Keep shell tools simple; use python3 for reliable JSON parsing.
 input="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("input",""))' "$json")"
 echo "You passed: $input"
 ```
 
 ## Preflight Checklist (Before Build)
 
-1. Skill name is snake_case and filesystem-safe.
+1. Tool name is snake_case and filesystem-safe.
 2. `parameters` string is valid JSON.
 3. `required` fields exist in `properties`.
 4. Command in manifest matches generated language target.
@@ -155,23 +155,14 @@ echo "You passed: $input"
 
 ## Verification
 
-1. Build or create the skill.
-2. Restart the agent so skill discovery reloads manifests.
-3. Invoke the skill once with representative inputs.
+1. Build or create the tool.
+2. Restart the agent so tool discovery reloads manifests.
+3. Invoke the tool once with representative inputs.
 4. Confirm output is useful and does not include debug noise.
 
 ## Common Failure Modes
 
 - Invalid `parameters` JSON string: scaffold fails before writing usable manifest.
-- Missing `argv[1]` parsing: skill runs but cannot decode tool-call arguments.
+- Missing `argv[1]` parsing: tool runs but cannot decode tool-call arguments.
 - Command mismatch: manifest points to non-existent binary/script.
 - Overly verbose output: tool responses bloat context for small models.
-
-## Standalone Persona Note
-
-If this skill is a pure persona (not callable as a tool), `command` may be empty and `standalone` can define:
-
-- `system_prompt`
-- `tools` (allowed skill names)
-
-For persona-specific wiki patterns, follow the wiki guidance in README.

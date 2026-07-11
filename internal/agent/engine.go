@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/goteamtim/context-monster-cli/internal/ollama"
-	"github.com/goteamtim/context-monster-cli/internal/skills"
+	"github.com/goteamtim/context-monster-cli/internal/tools"
 	"github.com/goteamtim/context-monster-cli/internal/training"
 )
 
@@ -25,12 +25,12 @@ type chatClient interface {
 // Agent orchestrates the REPL loop and multi-turn tool-calling conversation.
 type Agent struct {
 	client       chatClient
-	skills       []skills.Skill
+	tools        []tools.Tool
 	systemPrompt string
 	history      []ollama.Message
-	tools        []ollama.Tool
+	ollamaTools  []ollama.Tool
 	verbose      bool
-	// allowedPaths restricts which file/dir paths skills may access.
+	// allowedPaths restricts which file/dir paths tools may access.
 	// An empty slice means unrestricted (backward-compatible default).
 	allowedPaths []string
 	// logger is non-nil when trajectory recording is enabled.
@@ -39,22 +39,22 @@ type Agent struct {
 	meta training.TrajectoryMetadata
 }
 
-// New creates an Agent wired with the given Ollama client and loaded skills.
+// New creates an Agent wired with the given Ollama client and loaded tools.
 // systemPrompt is injected as the first message in the conversation history.
 // allowedPaths restricts file/dir access for all tool calls; nil means unrestricted.
 // logger may be nil to disable trajectory recording. meta provides static metadata
 // (model name, persona, context window, etc.) stamped on every recorded trajectory.
-func New(client chatClient, loadedSkills []skills.Skill, systemPrompt string, verbose bool, allowedPaths []string, logger *training.Logger, meta training.TrajectoryMetadata) *Agent {
-	tools := make([]ollama.Tool, len(loadedSkills))
-	for i, s := range loadedSkills {
-		tools[i] = skillToTool(s)
+func New(client chatClient, loadedTools []tools.Tool, systemPrompt string, verbose bool, allowedPaths []string, logger *training.Logger, meta training.TrajectoryMetadata) *Agent {
+	ollamaTools := make([]ollama.Tool, len(loadedTools))
+	for i, t := range loadedTools {
+		ollamaTools[i] = buildOllamaTool(t)
 	}
 
 	return &Agent{
 		client:       client,
-		skills:       loadedSkills,
+		tools:        loadedTools,
 		systemPrompt: systemPrompt,
-		tools:        tools,
+		ollamaTools:  ollamaTools,
 		verbose:      verbose,
 		allowedPaths: allowedPaths,
 		logger:       logger,
@@ -65,11 +65,11 @@ func New(client chatClient, loadedSkills []skills.Skill, systemPrompt string, ve
 	}
 }
 
-// skillToTool converts a Skill into the Tool format expected by the Ollama API.
-// This conversion lives here, at the point where skills and ollama types are composed.
-func skillToTool(s skills.Skill) ollama.Tool {
-	props := make(map[string]ollama.ToolFunctionParam, len(s.Manifest.Parameters.Properties))
-	for k, v := range s.Manifest.Parameters.Properties {
+// buildOllamaTool converts a Tool into the format expected by the Ollama API.
+// This conversion lives here, at the point where tools and ollama types are composed.
+func buildOllamaTool(t tools.Tool) ollama.Tool {
+	props := make(map[string]ollama.ToolFunctionParam, len(t.Manifest.Parameters.Properties))
+	for k, v := range t.Manifest.Parameters.Properties {
 		props[k] = ollama.ToolFunctionParam{
 			Type:        v.Type,
 			Description: v.Description,
@@ -78,12 +78,12 @@ func skillToTool(s skills.Skill) ollama.Tool {
 	return ollama.Tool{
 		Type: "function",
 		Function: ollama.ToolFunction{
-			Name:        s.Manifest.Name,
-			Description: s.Manifest.Description,
+			Name:        t.Manifest.Name,
+			Description: t.Manifest.Description,
 			Parameters: ollama.ToolFunctionParameters{
-				Type:       s.Manifest.Parameters.Type,
+				Type:       t.Manifest.Parameters.Type,
 				Properties: props,
-				Required:   s.Manifest.Parameters.Required,
+				Required:   t.Manifest.Parameters.Required,
 			},
 		},
 	}
@@ -177,14 +177,14 @@ func (a *Agent) handleSlashCommand(input string) (handled bool, keepRunning bool
 		fmt.Println("Chat cleared.")
 		return true, true
 	case "tools":
-		if len(a.skills) == 0 {
+		if len(a.tools) == 0 {
 			fmt.Println("No tools available.")
 			return true, true
 		}
 
-		names := make([]string, len(a.skills))
-		for i, skill := range a.skills {
-			names[i] = skill.Manifest.Name
+		names := make([]string, len(a.tools))
+		for i, tool := range a.tools {
+			names[i] = tool.Manifest.Name
 		}
 		fmt.Printf("Tools: %s\n", strings.Join(names, ", "))
 		return true, true
@@ -210,7 +210,7 @@ func (a *Agent) think(ctx context.Context, task string) (reply string, messages 
 		printStatus("Thinking...")
 
 		var resp *ollama.ChatResponse
-		resp, err = a.client.Chat(ctx, a.history, a.tools)
+		resp, err = a.client.Chat(ctx, a.history, a.ollamaTools)
 		clearStatus()
 
 		if err != nil {
@@ -288,15 +288,15 @@ func (a *Agent) think(ctx context.Context, task string) (reply string, messages 
 			callID := assistantMsg.ToolCalls[i].ID
 			printStatus(fmt.Sprintf("Running tool: %s...", name))
 
-			skill, found := a.findSkill(name)
+			tool, found := a.findTool(name)
 			var result string
 			if !found {
 				result = fmt.Sprintf("Error: tool %q is not available", name)
-			} else if pathErr := a.checkSkillPaths(skill, tc.Function.Arguments); pathErr != nil {
+			} else if pathErr := a.checkToolPaths(tool, tc.Function.Arguments); pathErr != nil {
 				result = pathErr.Error()
 			} else {
 				var toolErr error
-				result, toolErr = skills.Execute(ctx, skill, tc.Function.Arguments, a.allowedPaths)
+				result, toolErr = tools.Execute(ctx, tool, tc.Function.Arguments, a.allowedPaths)
 				if toolErr != nil {
 					result = fmt.Sprintf("Error executing tool %q: %v", name, toolErr)
 				}
@@ -327,11 +327,11 @@ func newToolCallID() string {
 	return "call_" + hex.EncodeToString(b)
 }
 
-// checkSkillPaths validates each path-type argument declared in the skill's
+// checkToolPaths validates each path-type argument declared in the tool's
 // manifest against the agent's allowedPaths list. It returns an error suitable
 // for returning to the LLM as a tool result if any path is denied.
-func (a *Agent) checkSkillPaths(skill skills.Skill, argsJSON json.RawMessage) error {
-	if len(a.allowedPaths) == 0 || len(skill.Manifest.PathParams) == 0 {
+func (a *Agent) checkToolPaths(tool tools.Tool, argsJSON json.RawMessage) error {
+	if len(a.allowedPaths) == 0 || len(tool.Manifest.PathParams) == 0 {
 		return nil
 	}
 
@@ -340,7 +340,7 @@ func (a *Agent) checkSkillPaths(skill skills.Skill, argsJSON json.RawMessage) er
 		return nil // malformed JSON — let Execute handle it
 	}
 
-	for _, paramName := range skill.Manifest.PathParams {
+	for _, paramName := range tool.Manifest.PathParams {
 		raw, ok := params[paramName]
 		if !ok {
 			continue
@@ -398,14 +398,14 @@ func (a *Agent) maybeCompact(usedTokens int) {
 		usedTokens, limit, toDrop)
 }
 
-// findSkill returns the Skill whose manifest name matches, or false.
-func (a *Agent) findSkill(name string) (skills.Skill, bool) {
-	for _, s := range a.skills {
-		if s.Manifest.Name == name {
-			return s, true
+// findTool returns the Tool whose manifest name matches, or false.
+func (a *Agent) findTool(name string) (tools.Tool, bool) {
+	for _, t := range a.tools {
+		if t.Manifest.Name == name {
+			return t, true
 		}
 	}
-	return skills.Skill{}, false
+	return tools.Tool{}, false
 }
 
 // printStatus writes a status message to stderr that can be overwritten.

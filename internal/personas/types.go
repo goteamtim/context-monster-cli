@@ -11,7 +11,7 @@ type PersonaManifest struct {
 	ContextWindow int `json:"context_window,omitempty"`
 	// MaxTokens sets Ollama's num_predict option when non-zero.
 	MaxTokens int `json:"max_tokens,omitempty"`
-	// Tools is the list of skill names the persona is allowed to call.
+	// Tools is the list of tool names the persona is allowed to use.
 	Tools []string `json:"tools"`
 	// AllowedPaths is an optional list of file/directory patterns the persona
 	// may access via tools. Supports exact paths, directory prefixes, and glob

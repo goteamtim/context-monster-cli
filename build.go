@@ -10,24 +10,24 @@ import (
 	"runtime"
 )
 
-var skills = []struct {
+var buildTargets = []struct {
 	dir    string
 	src    string
 	output string
 }{
-	{"skills/build_skill", "build.go", "build"},
-	{"skills/file_search", "search.go", "search"},
-	{"skills/grep", "grep.go", "grep"},
-	{"skills/list_directory", "list.go", "list"},
-	{"skills/read_file", "read.go", "read"},
-	{"skills/wiki_search", "search.go", "search"},
-	{"skills/write_file", "write.go", "write"},
+	{"tools/build_tool", "build.go", "build"},
+	{"tools/file_search", "search.go", "search"},
+	{"tools/grep", "grep.go", "grep"},
+	{"tools/list_directory", "list.go", "list"},
+	{"tools/read_file", "read.go", "read"},
+	{"tools/wiki_search", "search.go", "search"},
+	{"tools/write_file", "write.go", "write"},
 }
 
 func main() {
 	clean := len(os.Args) > 1 && os.Args[1] == "clean"
 
-	for _, s := range skills {
+	for _, s := range buildTargets {
 		out := s.output
 		if runtime.GOOS == "windows" {
 			out += ".exe"

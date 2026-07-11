@@ -1,4 +1,4 @@
-package skills
+package tools
 
 import (
 	"context"
@@ -12,14 +12,14 @@ import (
 
 // TestMain doubles as a slow-subprocess helper. When the test binary is
 // re-spawned by TestExecute_contextCancelledDuringRun with the
-// SKILLS_TEST_SLOW env var set, it sleeps indefinitely so the test can
+// TOOLS_TEST_SLOW env var set, it sleeps indefinitely so the test can
 // cancel the context and observe that Execute returns promptly.
 func TestMain(m *testing.M) {
-	if os.Getenv("SKILLS_TEST_SLOW") == "1" {
+	if os.Getenv("TOOLS_TEST_SLOW") == "1" {
 		time.Sleep(30 * time.Second)
 		os.Exit(0)
 	}
-	if os.Getenv("SKILLS_TEST_FAIL") == "1" {
+	if os.Getenv("TOOLS_TEST_FAIL") == "1" {
 		fmt.Fprintln(os.Stderr, "something went wrong")
 		os.Exit(1)
 	}
@@ -27,35 +27,35 @@ func TestMain(m *testing.M) {
 }
 
 // TestExecute_cancelledContext verifies that a pre-cancelled context causes
-// Execute to return an error immediately rather than attempting to run the skill.
+// Execute to return an error immediately rather than attempting to run the tool.
 func TestExecute_cancelledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	skill := Skill{
+	tool := Tool{
 		Manifest: Manifest{Name: "test", Command: "./nonexistent"},
 		Dir:      t.TempDir(),
 	}
 
-	_, err := Execute(ctx, skill, json.RawMessage(`{}`), nil)
+	_, err := Execute(ctx, tool, json.RawMessage(`{}`), nil)
 	if err == nil {
 		t.Fatal("expected error for pre-cancelled context, got nil")
 	}
 }
 
-// TestExecute_skillStderrIncludedInError verifies that when a skill exits
+// TestExecute_toolStderrIncludedInError verifies that when a tool exits
 // non-zero its stderr output is captured and included in the returned error.
-func TestExecute_skillStderrIncludedInError(t *testing.T) {
-	t.Setenv("SKILLS_TEST_FAIL", "1")
+func TestExecute_toolStderrIncludedInError(t *testing.T) {
+	t.Setenv("TOOLS_TEST_FAIL", "1")
 
-	skill := Skill{
+	tool := Tool{
 		Manifest: Manifest{Name: "test", Command: os.Args[0]},
 		Dir:      t.TempDir(),
 	}
 
-	_, err := Execute(context.Background(), skill, json.RawMessage(`{}`), nil)
+	_, err := Execute(context.Background(), tool, json.RawMessage(`{}`), nil)
 	if err == nil {
-		t.Fatal("expected error for failing skill, got nil")
+		t.Fatal("expected error for failing tool, got nil")
 	}
 	if !strings.Contains(err.Error(), "something went wrong") {
 		t.Fatalf("error %q does not contain expected stderr output", err.Error())
@@ -63,18 +63,18 @@ func TestExecute_skillStderrIncludedInError(t *testing.T) {
 }
 
 // TestExecute_contextCancelledDuringRun verifies that cancelling the context
-// while a skill subprocess is running causes Execute to return an error
+// while a tool subprocess is running causes Execute to return an error
 // promptly — this is the Ctrl+C case.
 func TestExecute_contextCancelledDuringRun(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	// SKILLS_TEST_SLOW=1 causes the re-spawned test binary to sleep for 30s,
-	// acting as a stand-in for a slow skill. Execute inherits os.Environ() so
+	// TOOLS_TEST_SLOW=1 causes the re-spawned test binary to sleep for 30s,
+	// acting as a stand-in for a slow tool. Execute inherits os.Environ() so
 	// the subprocess sees the variable automatically.
-	t.Setenv("SKILLS_TEST_SLOW", "1")
+	t.Setenv("TOOLS_TEST_SLOW", "1")
 
-	skill := Skill{
+	tool := Tool{
 		Manifest: Manifest{Name: "slow", Command: os.Args[0]},
 		Dir:      t.TempDir(),
 	}
@@ -86,7 +86,7 @@ func TestExecute_contextCancelledDuringRun(t *testing.T) {
 	}()
 
 	start := time.Now()
-	_, err := Execute(ctx, skill, json.RawMessage(`{}`), nil)
+	_, err := Execute(ctx, tool, json.RawMessage(`{}`), nil)
 	elapsed := time.Since(start)
 
 	if err == nil {

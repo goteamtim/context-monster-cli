@@ -12,7 +12,7 @@ import (
 	"github.com/goteamtim/context-monster-cli/internal/agent"
 	"github.com/goteamtim/context-monster-cli/internal/ollama"
 	"github.com/goteamtim/context-monster-cli/internal/personas"
-	"github.com/goteamtim/context-monster-cli/internal/skills"
+	"github.com/goteamtim/context-monster-cli/internal/tools"
 	"github.com/goteamtim/context-monster-cli/internal/training"
 )
 
@@ -26,7 +26,7 @@ func main() {
 	model := flag.String("model", "qwen3.5:4b", "Ollama model to use")
 	host := flag.String("host", "http://localhost:11434", "Ollama base URL")
 	contextWindow := flag.Int("context-window", 8192, "Context window size in tokens; used for automatic history compaction")
-	skillsDir := flag.String("skills-dir", "./skills", "Directory containing skill subdirectories")
+	toolsDir := flag.String("tools-dir", "./tools", "Directory containing tool subdirectories")
 	personasDir := flag.String("personas-dir", "./personas", "Directory containing persona subdirectories")
 	personaName := flag.String("persona", "", "Run a named persona by name")
 	debug := flag.Bool("debug", false, "Print raw Ollama response details to stderr")
@@ -39,10 +39,10 @@ func main() {
 		return
 	}
 
-	allSkills, err := skills.Load(*skillsDir)
+	allTools, err := tools.Load(*toolsDir)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Warning: could not load skills from %q: %v\n", *skillsDir, err)
-		allSkills = nil
+		fmt.Fprintf(os.Stderr, "Warning: could not load tools from %q: %v\n", *toolsDir, err)
+		allTools = nil
 	}
 
 	allPersonas, err := personas.Load(*personasDir)
@@ -52,7 +52,7 @@ func main() {
 	}
 
 	var (
-		activeSkills []skills.Skill
+		activeTools  []tools.Tool
 		systemPrompt string
 		opts         *ollama.Options
 		activeMeta   training.TrajectoryMetadata
@@ -76,14 +76,14 @@ func main() {
 		cfg := p.Manifest
 		systemPrompt = cfg.SystemPrompt
 
-		// Filter allSkills down to the curated list declared by the persona.
+		// Filter allTools down to the curated list declared by the persona.
 		allowed := make(map[string]bool, len(cfg.Tools))
 		for _, t := range cfg.Tools {
 			allowed[t] = true
 		}
-		for _, s := range allSkills {
-			if allowed[s.Manifest.Name] {
-				activeSkills = append(activeSkills, s)
+		for _, t := range allTools {
+			if allowed[t.Manifest.Name] {
+				activeTools = append(activeTools, t)
 			}
 		}
 
@@ -114,10 +114,10 @@ func main() {
 
 		fmt.Fprintf(os.Stderr, "# Alias hint: alias %s='%s --persona %s'\n\n", *personaName, os.Args[0], *personaName)
 		fmt.Printf("Running as persona: %s\n", *personaName)
-		if len(activeSkills) > 0 {
-			names := make([]string, len(activeSkills))
-			for i, s := range activeSkills {
-				names[i] = s.Manifest.Name
+		if len(activeTools) > 0 {
+			names := make([]string, len(activeTools))
+			for i, t := range activeTools {
+				names[i] = t.Manifest.Name
 			}
 			fmt.Printf("Tools available: %s\n", strings.Join(names, ", "))
 		} else {
@@ -125,16 +125,16 @@ func main() {
 		}
 	} else {
 		// Normal mode.
-		activeSkills = allSkills
+		activeTools = allTools
 		systemPrompt = defaultSystemPrompt
-		if len(activeSkills) > 0 {
-			names := make([]string, len(activeSkills))
-			for i, s := range activeSkills {
-				names[i] = s.Manifest.Name
+		if len(activeTools) > 0 {
+			names := make([]string, len(activeTools))
+			for i, t := range activeTools {
+				names[i] = t.Manifest.Name
 			}
-			fmt.Printf("Loaded %d skill(s): %s\n", len(activeSkills), strings.Join(names, ", "))
+			fmt.Printf("Loaded %d tool(s): %s\n", len(activeTools), strings.Join(names, ", "))
 		} else {
-			fmt.Println("No skills loaded (running without tools).")
+			fmt.Println("No tools loaded (running without tools).")
 		}
 
 		// Enable recording if --record is set (no persona dir, use ./training).
@@ -165,5 +165,5 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 
-	agent.New(client, activeSkills, systemPrompt, *debug, allowedPaths, logger, activeMeta).Run(ctx)
+	agent.New(client, activeTools, systemPrompt, *debug, allowedPaths, logger, activeMeta).Run(ctx)
 }
